@@ -1,0 +1,84 @@
+import os
+import sys
+
+print("--- Python 診断プログラム開始 ---")
+print(f"使用されているPythonの場所: {sys.executable}")
+
+print("\n--- 環境変数チェック ---")
+# 環境変数 'GEMINI_API_KEY' を読み込みます
+api_key = os.getenv("GEMINI_API_KEY")
+
+# 読み込んだ結果を判定します
+if api_key:
+    print("【成功】: 環境変数 'GEMINI_API_KEY' が見つかりました。")
+    # セキュリティのため、キーの一部だけを表示します
+    print(f"見つかったキーの先頭5文字: {api_key[:5]}")
+else:
+    print("【失敗】: 環境変数 'GEMINI_API_KEY' が見つかりませんでした。")
+
+print("\n--- 診断プログラム終了 ---")
+
+
+import os
+import sys
+import google.generativeai as genai
+
+# --- APIキーの読み込みとGeminiの設定 ---
+print("--- Python プログラム開始 ---")
+
+# 環境変数からAPIキーを読み込む
+api_key = os.getenv("GEMINI_API_KEY")
+
+# キーが見つからない場合はエラーを出して終了
+if not api_key:
+    print("【エラー】: 環境変数 'GEMINI_API_KEY' が見つかりませんでした。処理を終了します。")
+    exit() 
+
+print("APIキーの読み込みに成功しました。Gemini を設定します。")
+# 読み込んだキーでGeminiライブラリを設定
+genai.configure(api_key=api_key)
+# ---------------------------------------------------
+
+
+# --- Gemini APIを呼び出す関数 ---
+def generate_response_from_gemini(user_input: str) -> str:
+    """
+    ユーザーからの文字列入力をGemini APIに送信し、モデルからの応答を文字列として返します。
+    """
+    try:
+        # 利用可能で、かつ高性能・高速な 'gemini-1.5-flash' を指定します。
+        model = genai.GenerativeModel('gemini-1.5-flash')
+        
+        # AIに応答を生成させる
+        response = model.generate_content(user_input)
+        return response.text
+
+    except Exception as e:
+        # 通信中にエラーが起きた場合
+        return f"Gemini APIとの通信中にエラーが発生しました: {e}"
+# ----------------------------------------------------
+
+
+# --- 関数の使用例（プログラム実行時にここが動く） ---
+if __name__ == "__main__":
+    print("\n--- Gemini API テスト ---")
+    
+    # 評価したい文章を準備
+    input_text = """
+    小学校低学年のSDGsに向けた行動を文章で表します。
+    小学生は自分の行動がSDGsのどのゴールに当てはまるのかわかっていません。
+    以下の文章を評価して、
+    1.１０点満点の評価値
+    2.入力された行動が最も関係するSDGsのゴール一つ
+    3.2で出力された目標に向けた企業や公共機関の取り組み
+    を出力してください
+    ---
+    私は世界自然遺産を見に行きました。
+    """
+    print(f"入力:\n{input_text}")
+    
+    # 作成した関数を呼び出す
+    response_text = generate_response_from_gemini(input_text)
+    
+    # AIからの応答を表示する
+    print(f"\n--- Geminiの応答 ---\n{response_text}")
