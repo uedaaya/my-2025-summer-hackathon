@@ -1,0 +1,148 @@
+import os
+import sys
+import json
+import re # << 解決策：この行を追加
+import google.generativeai as genai
+from dataclasses import dataclass, field
+from typing import List, Dict, Any
+from dotenv import load_dotenv
+
+# --- データクラス定義 ---
+@dataclass
+class ActionAnalysisResult:
+    """
+    行動分析の結果を格納するためのデータクラス。
+    """
+    points: List[int] = field(default_factory=lambda: [0] * 17)
+    msg_simple: str = "すごいね！そのこうどうは、もっとしらべるとSDGsにむすびつくかもしれないよ。"
+    msg_detailed: str = "あなたの行動は素晴らしい一歩です。具体的なSDGsとの関連性を見つけるには、さらに詳しい情報が必要かもしれません。"
+    msg_praise: str = "すてきな こうどう！"
+
+# --- Gemini API 設定 ---
+def configure_gemini():
+    """
+    .envファイルからAPIキーを読み込み、Geminiライブラリを設定します。
+    """
+    load_dotenv()
+    
+    api_key = os.getenv("GEMINI_API_KEY")
+    if not api_key:
+        print("【エラー】: 環境変数 'GEMINI_API_KEY' が見つかりませんでした。")
+        print("プロジェクトのルートに '.env' ファイルを作成し、'GEMINI_API_KEY=\"YOUR_API_KEY\"' と記述してください。")
+        sys.exit(1)
+    
+    try:
+        genai.configure(api_key=api_key)
+        print("Gemini APIキーの読み込みと設定が完了しました。")
+        return True
+    except Exception as e:
+        print(f"Geminiの設定中にエラーが発生しました: {e}")
+        return False
+
+# --- Gemini APIを呼び出す分析関数 ---
+def analyze_action_with_gemini(action_sentence: str, age: int = 8) -> ActionAnalysisResult:
+    """
+    ユーザーの行動文章をGemini APIに送信し、分析結果を返す。
+    この関数が、AIによる高度な分析ロジックを担います。
+
+    Args:
+        action_sentence (str): ユーザーが入力した行動の文章。
+        age (int): ユーザーの年齢（プロンプトの調整に使用可能）。
+
+    Returns:
+        ActionAnalysisResult: AIによる分析結果を格納したオブジェクト。
+    """
+    prompt = f"""
+あなたは、子どもの行動をSDGs（持続可能な開発目標）に結びつけて評価する、優しくて知識豊富な専門家です。
+以下のルールに従って、入力された子どもの行動文章を分析し、結果をJSON形式で出力してください。
+
+# ルール
+1.  **分析対象**: 以下の「---」で区切られた行動文章を分析します。
+2.  **SDGsゴールの特定**: 17個のSDGsの中から、行動に関連するゴールを特定してください。複数になっても構いません。もし、どのゴールにもあまり関連しないと判断した場合は、無理に結びつけないでください。
+3.  **評価とメッセージ生成**:
+    * `praise`: 子どもの行動を具体的に褒める、短くて元気の出る言葉を生成してください。
+    * `simple_message`: 特定したSDGsゴールと行動の関連性を、小学校低学年の子ども（{age}歳）にも分かるように、ひらがなを多く使った簡単な言葉で100文字以内で説明してください。関連するSDGsの番号のみ表示してください。
+    * `detailed_message`: 「もっと学ぶ」ボタンで表示される内容です。行動がなぜそのSDGsゴールに貢献するのか、社会的な背景や他の取り組み例を交えながら、少し詳しく、しかし子供が理解できるように分かりやすく説明してください。
+    * `sdg_index`: 特定したSDGsゴールのインデックス番号を返してください（ゴール1なら0、ゴール2なら1、...ゴール17なら16）。関連が見つけられない場合は -1 としてください。
+    * `point`: 行動のSDGsへの貢献度をそれぞれ1から10の整数で評価してください。関連なしの場合は0とします。
+4.  **出力形式**: 必ず以下のキーを持つJSON形式で出力してください。値以外に説明や前置きは不要です。
+
+```json
+{{
+  "praise": "（ここに褒め言葉）",
+  "simple_message": "（ここに簡単な説明）",
+  "detailed_message": "（ここに詳しい説明）",
+  "sdg_index": （ここにSDGsのインデックス番号）,
+  "point": （ここにポイント）
+}}
+```
+
+---
+{action_sentence}
+"""
+
+    try:
+        model = genai.GenerativeModel('gemini-1.5-flash')
+        response = model.generate_content(prompt)
+        
+        # AIの応答からJSON部分を抽出する
+        json_match = re.search(r'```json\s*([\s\S]*?)\s*```', response.text)
+        if json_match:
+            json_text = json_match.group(1)
+        else:
+            json_text = response.text
+
+        data = json.loads(json_text)
+
+        new_points = [0] * 17
+        sdg_index = data.get("sdg_index", -1)
+        if 0 <= sdg_index < 17:
+            new_points[sdg_index] = data.get("point", 0)
+
+        return ActionAnalysisResult(
+            points=new_points,
+            msg_simple=data.get("simple_message", ""),
+            msg_detailed=data.get("detailed_message", ""),
+            msg_praise=data.get("praise", "")
+        )
+
+    except Exception as e:
+        print(f"Gemini APIとの通信または結果の解析中にエラーが発生しました: {e}")
+        return ActionAnalysisResult()
+
+# --- メインの実行ブロック ---
+if __name__ == "__main__":
+    if not configure_gemini():
+        sys.exit(1)
+
+    print("\n" + "="*40)
+    print("--- AIによる行動分析テスト ---")
+    print("="*40 + "\n")
+
+    # --- テストケース1: 食べ物を残さなかった ---
+    user_action_1 = "給食をのこさずぜんぶ食べた！"
+    print(f"入力された行動: 「{user_action_1}」")
+    
+    output_1 = analyze_action_with_gemini(user_action_1)
+    
+    print("-" * 30)
+    print(f"AIからの誉め言葉: {output_1.msg_praise}")
+    print(f"AIが判定したポイント: {output_1.points}")
+    print(f"AIによる簡単な理由: {output_1.msg_simple}")
+    print("\n--- (もっと学ぶボタンを押した場合) ---")
+    print(f"AIによる詳しい理由とアドバイス:\n{output_1.msg_detailed}")
+    
+    print("\n" + "="*40 + "\n")
+
+    # --- テストケース2: ゴミ拾い ---
+    user_action_2 = "通学路に落ちていたペットボトルを拾ってリサイクルに出した"
+    print(f"入力された行動: 「{user_action_2}」")
+    
+    output_2 = analyze_action_with_gemini(user_action_2)
+    
+    print("-" * 30)
+    print(f"AIからの誉め言葉: {output_2.msg_praise}")
+    print(f"AIが判定したポイント: {output_2.points}")
+    print(f"AIによる簡単な理由: {output_2.msg_simple}")
+    print("\n--- (もっと学ぶボタンを押した場合) ---")
+    print(f"AIによる詳しい理由とアドバイス:\n{output_2.msg_detailed}")
